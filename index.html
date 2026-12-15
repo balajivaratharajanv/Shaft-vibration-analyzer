@@ -1,0 +1,2257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shaft Vibration Analyzer</title>
+  <style>
+    :root {
+      --bg: #f2f3f5;
+      --surface: #ffffff;
+      --surface-alt: #f8f9fa;
+      --border: #d1d5db;
+      --border-light: #e5e7eb;
+      --ink: #111827;
+      --ink-2: #4b5563;
+      --ink-3: #6b7280;
+      --accent: #1d4ed8;
+      --ok: #15803d;
+      --warn: #b45309;
+      --orange: #c2410c;
+      --crit: #b91c1c;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 12.5px;
+      line-height: 1.4;
+      min-height: 100vh;
+    }
+
+    body.drag-active::after {
+      content: "Drop .wav file(s) to analyze";
+      position: fixed;
+      inset: 10px;
+      background: rgba(255, 255, 255, 0.94);
+      border: 2px dashed var(--accent);
+      border-radius: 3px;
+      display: grid;
+      place-items: center;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--accent);
+      z-index: 999;
+      pointer-events: none;
+    }
+
+    /* Toolbar */
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .topbar-left, .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .app-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--ink);
+    }
+
+    .sep {
+      width: 1px;
+      height: 18px;
+      background: var(--border);
+      margin: 0 2px;
+    }
+
+    .field-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11.5px;
+      color: var(--ink-2);
+    }
+
+    button, select, input[type="number"], input[type="password"], input[type="text"] {
+      font-family: var(--sans);
+      font-size: 12px;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      background: var(--surface);
+      color: var(--ink);
+      padding: 4px 8px;
+    }
+
+    input[type="number"] {
+      width: 68px;
+      font-family: var(--mono);
+    }
+
+    button { cursor: pointer; }
+    button:hover:not(:disabled), select:hover { background: var(--surface-alt); border-color: #9ca3af; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+      font-weight: 500;
+    }
+    button.primary:hover:not(:disabled) { background: #1e40af; }
+
+    button.rec-active {
+      background: var(--crit);
+      border-color: var(--crit);
+      color: #ffffff;
+    }
+
+    .seg {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      overflow: hidden;
+      background: var(--surface-alt);
+    }
+
+    .seg button {
+      border: none;
+      border-right: 1px solid var(--border);
+      border-radius: 0;
+      background: transparent;
+      padding: 4px 8px;
+      font-size: 11.5px;
+      color: var(--ink-2);
+    }
+
+    .seg button:last-child { border-right: none; }
+    .seg button:hover { background: #e5e7eb; color: var(--ink); }
+    .seg button.active { background: var(--ink); color: #ffffff; }
+
+    /* Sub-nav Tabs */
+    .tabbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 16px;
+      display: flex;
+      gap: 2px;
+    }
+
+    .tab-btn {
+      border: none;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      background: transparent;
+      padding: 8px 14px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-2);
+    }
+
+    .tab-btn:hover { background: var(--surface-alt); color: var(--ink); border-color: transparent; }
+    .tab-btn.active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+      font-weight: 600;
+    }
+
+    .tab-count {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border-light);
+      padding: 0 5px;
+      border-radius: 2px;
+      margin-left: 5px;
+      color: var(--ink-2);
+    }
+
+    /* Main Container */
+    .workspace {
+      max-width: 1420px;
+      margin: 0 auto;
+      padding: 12px 16px 24px;
+    }
+
+    .view { display: none; flex-direction: column; gap: 12px; }
+    .view.active { display: flex; }
+
+    /* Summary Strip */
+    .result-strip {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      display: grid;
+      grid-template-columns: 270px 1fr 240px;
+    }
+
+    @media (max-width: 960px) {
+      .result-strip { grid-template-columns: 1fr; }
+    }
+
+    .r-cell {
+      padding: 10px 14px;
+      border-right: 1px solid var(--border-light);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .r-cell:last-child { border-right: none; }
+
+    @media (max-width: 960px) {
+      .r-cell { border-right: none; border-bottom: 1px solid var(--border-light); }
+      .r-cell:last-child { border-bottom: none; }
+    }
+
+    .kicker {
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ink-3);
+      margin-bottom: 3px;
+    }
+
+    .diag-row {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+
+    .diag-val {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink-3);
+    }
+
+    .diag-conf {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      color: var(--ink-2);
+    }
+
+    .meta-line {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--ink-3);
+      margin-top: 3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .probs-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+
+    @media (max-width: 640px) {
+      .probs-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .prob-item { display: flex; flex-direction: column; gap: 4px; }
+    .prob-head { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--ink-2); }
+    .prob-head .pct { font-family: var(--mono); color: var(--ink); }
+    .prob-bar { height: 5px; background: #e5e7eb; border-radius: 1px; overflow: hidden; }
+    .prob-bar > div { height: 100%; width: 0%; transition: width 0.15s ease; }
+
+    .kv-list {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--ink-2);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .kv-list strong { color: var(--ink); font-weight: 600; }
+
+    .tag-ood {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 2px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--ink-2);
+    }
+    .tag-ood.warn { border-color: #f59e0b; background: #fffbeb; color: #b45309; }
+
+    /* Panels & Plots */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    @media (max-width: 960px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+
+    .box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .box-head {
+      padding: 7px 12px;
+      border-bottom: 1px solid var(--border-light);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .box-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .cursor-readout {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--ink-3);
+    }
+
+    .box-body { padding: 8px 10px 10px; }
+
+    canvas {
+      width: 100%;
+      height: 265px;
+      display: block;
+      cursor: crosshair;
+    }
+
+    #specCanvas { height: 300px; cursor: default; }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    th, td {
+      padding: 7px 10px;
+      text-align: left;
+      border-right: 1px solid var(--border-light);
+      border-bottom: 1px solid var(--border-light);
+      white-space: nowrap;
+    }
+
+    th:last-child, td:last-child { border-right: none; }
+    tbody tr:last-child td { border-bottom: none; }
+
+    th {
+      background: var(--surface-alt);
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--ink-3);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    td {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--ink);
+    }
+
+    td.sans { font-family: var(--sans); }
+
+    td.key-driver {
+      font-weight: 700;
+      background: #eff6ff;
+      color: var(--accent);
+    }
+
+    tr.clickable { cursor: pointer; }
+    tr.clickable:hover td { background: #f3f4f6; }
+    tr.selected td { background: #eff6ff; }
+
+    .unit { color: var(--ink-3); font-size: 10.5px; margin-left: 2px; font-weight: 400; }
+
+    /* AI Model Tab */
+    .vote-grid {
+      display: grid;
+      grid-template-columns: repeat(20, 1fr);
+      gap: 3px;
+      margin-top: 6px;
+    }
+
+    @media (max-width: 640px) {
+      .vote-grid { grid-template-columns: repeat(10, 1fr); }
+    }
+
+    .vote-cell {
+      height: 18px;
+      border-radius: 2px;
+      border: 1px solid rgba(0,0,0,0.08);
+      background: #e5e7eb;
+    }
+
+    .imp-row {
+      display: grid;
+      grid-template-columns: 110px 1fr 48px;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 5px;
+      font-size: 11.5px;
+    }
+
+    .imp-bar {
+      height: 7px;
+      background: #e5e7eb;
+      border-radius: 1px;
+      overflow: hidden;
+    }
+
+    .imp-bar > div {
+      height: 100%;
+      background: #374151;
+    }
+
+    .row-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .diag-out {
+      margin-top: 10px;
+      padding: 10px 12px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border-light);
+      border-radius: 3px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      white-space: pre-wrap;
+      color: var(--ink);
+      min-height: 64px;
+    }
+
+    .err-msg {
+      color: var(--crit);
+      font-family: var(--mono);
+      font-size: 11px;
+      display: none;
+    }
+  
+    /* Assistant Tab */
+    .chat-shell {
+      display: flex;
+      flex-direction: column;
+      height: 540px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+    }
+
+    .chat-log {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: var(--surface-alt);
+    }
+
+    .msg {
+      max-width: 82%;
+      padding: 8px 11px;
+      border-radius: 3px;
+      font-size: 12.5px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      border: 1px solid var(--border-light);
+    }
+
+    .msg.user {
+      align-self: flex-end;
+      background: #eff6ff;
+      border-color: #bfdbfe;
+      color: var(--ink);
+    }
+
+    .msg.ai {
+      align-self: flex-start;
+      background: var(--surface);
+      color: var(--ink);
+    }
+
+    .msg-meta {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--ink-3);
+      margin-bottom: 3px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .chat-bar {
+      padding: 8px 10px;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .chat-bar input[type="text"] {
+      flex: 1;
+      padding: 6px 9px;
+      font-size: 12.5px;
+    }
+
+    .chip-row {
+      padding: 6px 10px;
+      border-top: 1px solid var(--border-light);
+      background: var(--surface);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .chip {
+      font-size: 11px;
+      padding: 3px 8px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 2px;
+      color: var(--ink-2);
+    }
+    .chip:hover { background: #e5e7eb; color: var(--ink); }
+
+    .api-bar {
+      padding: 7px 12px;
+      border-bottom: 1px solid var(--border-light);
+      background: var(--surface-alt);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .key-status {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      padding: 2px 6px;
+      border-radius: 2px;
+      border: 1px solid var(--border);
+      color: var(--ink-3);
+      background: var(--surface);
+    }
+    .key-status.ok {
+      border-color: #86efac;
+      background: #f0fdf4;
+      color: var(--ok);
+    }
+
+  </style>
+</head>
+<body>
+
+  <!-- Top Toolbar -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <span class="app-title">Shaft Vibration Analyzer</span>
+      <span class="sep"></span>
+      <label class="field-inline">
+        RPM
+        <input type="number" id="rpmInput" value="1800" min="300" max="12000" step="60" />
+      </label>
+      <select id="rpmPreset" aria-label="RPM Presets">
+        <option value="1800" selected>1800 (60 Hz)</option>
+        <option value="1500">1500 (50 Hz)</option>
+        <option value="3000">3000 (2-pole 50 Hz)</option>
+        <option value="3600">3600 (2-pole 60 Hz)</option>
+      </select>
+      <span class="sep"></span>
+      <div class="seg" id="winGroup" title="FFT Window">
+        <button data-win="rect" class="active">Rect</button>
+        <button data-win="hann">Hann</button>
+      </div>
+      <div class="seg" id="scaleGroup" title="FFT Amplitude Scale">
+        <button data-scale="lin" class="active">Lin</button>
+        <button data-scale="db">dB</button>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <span class="err-msg" id="errMsg"></span>
+      <input type="file" id="wavInput" accept=".wav,audio/*" multiple hidden />
+      <button class="primary" id="openBtn">Open .wav</button>
+      <button id="micBtn">Record Mic</button>
+      <button id="playBtn" disabled>Play</button>
+      <button id="csvBtn" disabled>Export CSV</button>
+    </div>
+  </header>
+
+  <!-- Tabs -->
+  <nav class="tabbar">
+    <button class="tab-btn active" data-tab="analyzer">Analyzer</button>
+    <button class="tab-btn" data-tab="spectrogram">Spectrogram &amp; Harmonics</button>
+    <button class="tab-btn" data-tab="session">Session Log<span class="tab-count" id="logCount">0</span></button>
+    <button class="tab-btn" data-tab="model">AI Model</button>
+    <button class="tab-btn" data-tab="assistant">Online AI &amp; Voice</button>
+  </nav>
+
+  <main class="workspace">
+
+    <!-- VIEW 1: ANALYZER -->
+    <section class="view active" id="view-analyzer">
+      <div class="result-strip">
+        <div class="r-cell">
+          <div class="kicker">RF Classification</div>
+          <div class="diag-row">
+            <span class="diag-val" id="predLabel">--</span>
+            <span class="diag-conf" id="confValue"></span>
+          </div>
+          <div class="meta-line" id="sourceMeta">No file loaded</div>
+        </div>
+
+        <div class="r-cell">
+          <div class="kicker">Ensemble Probabilities</div>
+          <div class="probs-grid" id="probsGrid"></div>
+        </div>
+
+        <div class="r-cell">
+          <div class="kicker">Signal &amp; Model Status</div>
+          <div class="kv-list" id="acqMeta"></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="box">
+          <div class="box-head">
+            <span class="box-title">Time Waveform</span>
+            <span class="cursor-readout" id="timeCursor"></span>
+            <div class="seg">
+              <button id="timeZoomBtn" class="active">0.2 s</button>
+              <button id="timeFullBtn">1.0 s</button>
+            </div>
+          </div>
+          <div class="box-body">
+            <canvas id="timeCanvas"></canvas>
+          </div>
+        </div>
+
+        <div class="box">
+          <div class="box-head">
+            <span class="box-title">FFT Spectrum</span>
+            <span class="cursor-readout" id="fftCursor"></span>
+            <div class="seg">
+              <button id="fftLowBtn" class="active">0–150 Hz</button>
+              <button id="fftFullBtn">0–4 kHz</button>
+            </div>
+          </div>
+          <div class="box-body">
+            <canvas id="fftCanvas"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="box">
+        <div class="table-wrap">
+          <table>
+            <thead><tr id="featHeader"></tr></thead>
+            <tbody><tr id="featRow"></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: SPECTROGRAM & HARMONICS -->
+    <section class="view" id="view-spectrogram">
+      <div class="box">
+        <div class="box-head">
+          <span class="box-title">STFT Spectrogram (256-pt Hann, 50% Overlap)</span>
+          <span class="cursor-readout" id="specInfo">0–4000 Hz &bull; 1.0 s</span>
+        </div>
+        <div class="box-body">
+          <canvas id="specCanvas"></canvas>
+        </div>
+      </div>
+
+      <div class="box">
+        <div class="box-head">
+          <span class="box-title">Order &amp; Band Energy Breakdown</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Order / Band</th>
+                <th>Target Freq</th>
+                <th>Peak Freq</th>
+                <th>Amplitude</th>
+                <th>Rel. to 1x (dB)</th>
+              </tr>
+            </thead>
+            <tbody id="harmonicBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: SESSION LOG -->
+    <section class="view" id="view-session">
+      <div class="box">
+        <div class="box-head">
+          <span class="box-title">Analyzed Signals</span>
+          <div class="row-controls">
+            <button id="sessionCsvBtn" disabled>Export CSV</button>
+            <button id="clearLogBtn" disabled>Clear</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Time</th>
+                <th>Source</th>
+                <th>RPM</th>
+                <th>Prediction</th>
+                <th>Conf</th>
+                <th>Votes</th>
+                <th>Anomaly z</th>
+                <th>RMS</th>
+                <th>1x</th>
+                <th>2x</th>
+                <th>3x</th>
+                <th>1.5–3kHz</th>
+              </tr>
+            </thead>
+            <tbody id="sessionBody">
+              <tr><td colspan="13" class="sans" style="color:var(--ink-3);">No recordings analyzed in this session.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: AI MODEL -->
+    <section class="view" id="view-model">
+      <div class="grid-2">
+        <div class="box">
+          <div class="box-head">
+            <span class="box-title">Active Random Forest Engine</span>
+            <span class="cursor-readout" id="modelBadge">Pretrained RF-40</span>
+          </div>
+          <div class="box-body" style="display:flex; flex-direction:column; gap:10px;">
+            <div class="kv-list" id="modelStats"></div>
+            <div>
+              <div class="kicker">Per-Tree Vote Distribution (Current Signal)</div>
+              <div class="vote-grid" id="voteGrid"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="box">
+          <div class="box-head">
+            <span class="box-title">Feature Importances (Gini)</span>
+          </div>
+          <div class="box-body" id="impChart"></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="box">
+          <div class="box-head">
+            <span class="box-title">Custom Machine Calibration (In-Browser RF)</span>
+            <span class="cursor-readout" id="calCount">0 samples</span>
+          </div>
+          <div class="box-body" style="display:flex; flex-direction:column; gap:10px;">
+            <div class="row-controls">
+              <select id="calLabel">
+                <option value="0">Healthy</option>
+                <option value="1">Rotor Imbalance</option>
+                <option value="2">Shaft Misalignment</option>
+                <option value="3">Bearing Wear</option>
+              </select>
+              <button id="addCalBtn" disabled>Add Current Signal</button>
+              <button id="trainCalBtn" class="primary" disabled>Train Custom RF</button>
+              <button id="resetModelBtn" disabled>Use Pretrained RF</button>
+            </div>
+            <div class="kv-list" id="calStatus">Load or record signals, assign labels across 2+ classes, then train.</div>
+          </div>
+        </div>
+
+        <div class="box">
+          <div class="box-head">
+            <span class="box-title">Gemini API Diagnostic Report (Optional)</span>
+          </div>
+          <div class="box-body">
+            <div class="row-controls">
+              <input type="password" id="geminiKey" placeholder="Gemini API Key" style="flex:1; min-width:180px;" />
+              <button id="genReportBtn" class="primary" disabled>Generate Note</button>
+            </div>
+            <div class="diag-out" id="geminiOut">--</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  
+    <!-- VIEW 5: ONLINE AI & VOICE -->
+    <section class="view" id="view-assistant">
+      <div class="chat-shell">
+        <div class="box-head">
+          <span class="box-title">Online AI Assistant (Gemini API)</span>
+          <div class="row-controls">
+            <label class="field-inline" style="cursor:pointer;">
+              <input type="checkbox" id="ttsToggle" checked /> Speak replies
+            </label>
+            <button id="stopSpeakBtn" disabled>Stop Audio</button>
+            <button id="clearChatBtn">Clear</button>
+          </div>
+        </div>
+
+        <div class="api-bar">
+          <input type="password" id="chatApiKey" placeholder="Paste Gemini API Key (saved locally in browser)" style="flex:1; min-width:210px;" />
+          <select id="geminiModelSelect" aria-label="Gemini Model">
+            <option value="gemini-2.5-flash" selected>gemini-2.5-flash</option>
+            <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+          </select>
+          <button id="saveKeyBtn">Save Key</button>
+          <span class="key-status" id="keyStatus">NO KEY</span>
+        </div>
+
+        <div class="chat-log" id="chatLog">
+          <div class="msg ai">
+            <div class="msg-meta"><span>GEMINI</span><span>ONLINE</span></div>
+            Enter your Gemini API key above, then type or speak any doubt about the loaded vibration signal, FFT spectrum, harmonics, or maintenance actions.
+          </div>
+        </div>
+
+        <div class="chip-row" id="quickChips">
+          <button class="chip" data-q="Explain the current diagnosis and key spectral drivers.">Explain diagnosis</button>
+          <button class="chip" data-q="What mechanical maintenance checks should I perform next?">Maintenance steps</button>
+          <button class="chip" data-q="Explain the 1x, 2x, 3x peaks and kurtosis for this signal.">1x / 2x / 3x &amp; kurtosis</button>
+          <button class="chip" data-q="Is the current anomaly z-score concerning?">Anomaly z-score</button>
+        </div>
+
+        <div class="chat-bar">
+          <button id="voiceAskBtn" title="Speak your question">Speak</button>
+          <input type="text" id="chatInput" placeholder="Ask a question via text or voice..." />
+          <button id="sendChatBtn" class="primary">Send</button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // EMBEDDED SCIKIT-LEARN RANDOM FOREST MODEL (40 TREES, DEPTH 6)
+    // =========================================================================
+    const PRETRAINED_RF = {"n_trees":40,"max_depth":6,"train_samples":750,"test_accuracy":100.0,"importances":[0.1249,0.049,0.1568,0.0035,0.1101,0.1191,0.0933,0.0944,0.0805,0.056,0.1124],"class_stats":[{"mean":[0.395216,2.716228,-0.938964,-0.010157,0.221552,0.044197,0.003391,0.001591,1807.656077,1241.073609,0.141725],"std":[0.054909,0.310024,0.201061,0.013978,0.047018,0.01437,0.001017,0.000369,64.742641,22.646794,0.044599]},{"mean":[1.497108,1.762586,-1.448465,-0.013904,0.931241,0.055304,0.005662,0.001585,1372.968824,1313.11345,0.029322],"std":[0.242031,0.10792,0.025706,0.009298,0.196252,0.020711,0.001635,0.000335,137.214921,10.018742,0.008104]},{"mean":[1.358916,2.36364,-0.145956,9.5e-05,0.285495,0.633377,0.449311,0.001603,1261.556657,1300.329802,0.089116],"std":[0.158926,0.102334,0.145105,0.006041,0.067511,0.121503,0.115721,0.000345,129.813925,16.323393,0.031158]},{"mean":[0.734716,3.584037,-0.109322,-0.003391,0.217956,0.008071,0.007575,0.004706,1957.91146,1150.42512,0.43322],"std":[0.066743,0.222206,0.069499,0.02229,0.04828,0.002101,0.001756,0.000553,24.005065,12.942776,0.039943]}],"trees":[[[5,0.016432,1,2],[-1,[0.0,0.0,0.0,1.0]],[4,0.4774,3,6],[6,0.11373,4,5],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,1.0,0.0,0.0]]],[[8,1630.072998,1,6],[10,0.046438,2,5],[4,0.426021,3,4],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,1.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[2,-0.385863,7,12],[7,0.002182,8,9],[-1,[1.0,0.0,0.0,0.0]],[2,-1.072256,10,11],[-1,[0.0,1.0,0.0,0.0]],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,0.0,1.0]]],[[8,1678.902832,1,8],[4,0.4774,2,7],[7,0.000998,3,6],[1,2.212695,4,5],[-1,[0.0,0.0,1.0,0.0]],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,1.0,0.0,0.0]],[2,-0.393968,9,10],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,0.0,1.0]]],[[2,-1.349621,1,2],[-1,[0.0,1.0,0.0,0.0]],[8,1554.904663,3,4],[-1,[0.0,0.0,1.0,0.0]],[8,1906.85083,5,8],[1,3.569448,6,7],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,0.0,1.0]],[5,0.021638,9,10],[-1,[0.0,0.0,0.0,1.0]],[-1,[1.0,0.0,0.0,0.0]]],[[7,0.002845,1,6],[5,0.242436,2,5],[2,-1.347769,3,4],[-1,[0.0,1.0,0.0,0.0]],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,0.0,0.0,1.0]]],[[10,0.281,1,8],[1,2.08959,2,3],[-1,[0.0,1.0,0.0,0.0]],[2,-0.559335,4,7],[9,1306.822937,5,6],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,1.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,0.0,0.0,1.0]]],[[4,0.465047,1,8],[2,-0.510136,2,3],[-1,[1.0,0.0,0.0,0.0]],[5,0.220441,4,7],[9,1193.66626,5,6],[-1,[0.0,0.0,0.0,1.0]],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,1.0,0.0,0.0]]],[[10,0.289937,1,6],[0,0.764486,2,3],[-1,[1.0,0.0,0.0,0.0]],[6,0.134088,4,5],[-1,[0.0,1.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,0.0,0.0,1.0]]],[[10,0.29875,1,6],[4,0.462924,2,5],[8,1579.619995,3,4],[-1,[0.0,0.0,1.0,0.0]],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,1.0,0.0,0.0]],[-1,[0.0,0.0,0.0,1.0]]],[[10,0.29875,1,6],[4,0.476544,2,5],[6,0.132518,3,4],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,1.0,0.0,0.0]],[-1,[0.0,0.0,0.0,1.0]]],[[6,0.138048,1,6],[10,0.054375,2,3],[-1,[0.0,1.0,0.0,0.0]],[0,0.541195,4,5],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,0.0,1.0]],[-1,[0.0,0.0,1.0,0.0]]],[[10,0.295812,1,6],[0,0.789383,2,3],[-1,[1.0,0.0,0.0,0.0]],[4,0.463779,4,5],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,1.0,0.0,0.0]],[-1,[0.0,0.0,0.0,1.0]]],[[0,0.537483,1,2],[-1,[1.0,0.0,0.0,0.0]],[5,0.016432,3,4],[-1,[0.0,0.0,0.0,1.0]],[6,0.134088,5,6],[-1,[0.0,1.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]]],[[6,0.116061,1,6],[10,0.056437,2,3],[-1,[0.0,1.0,0.0,0.0]],[10,0.29875,4,5],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,0.0,1.0]],[-1,[0.0,0.0,1.0,0.0]]],[[7,0.00285,1,10],[8,1637.7771,2,7],[5,0.242436,3,6],[7,0.001004,4,5],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,1.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[2,-1.352423,8,9],[-1,[0.0,1.0,0.0,0.0]],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,0.0,1.0]]],[[9,1189.583557,1,2],[-1,[0.0,0.0,0.0,1.0]],[2,-1.347916,3,4],[-1,[0.0,1.0,0.0,0.0]],[0,0.762809,5,6],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]]],[[4,0.464191,1,6],[0,0.537662,2,3],[-1,[1.0,0.0,0.0,0.0]],[8,1702.866028,4,5],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,0.0,0.0,1.0]],[-1,[0.0,1.0,0.0,0.0]]],[[9,1189.265259,1,2],[-1,[0.0,0.0,0.0,1.0]],[2,-0.460507,3,8],[0,0.794141,4,5],[-1,[1.0,0.0,0.0,0.0]],[2,-0.966894,6,7],[-1,[0.0,1.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,0.0,1.0,0.0]]],[[7,0.002916,1,10],[8,1630.072998,2,7],[5,0.260371,3,6],[10,0.054688,4,5],[-1,[0.0,1.0,0.0,0.0]],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[4,0.579963,8,9],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,1.0,0.0,0.0]],[-1,[0.0,0.0,0.0,1.0]]],[[4,0.465047,1,6],[6,0.115923,2,5],[7,0.002899,3,4],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,0.0,1.0]],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,1.0,0.0,0.0]]],[[0,0.541195,1,2],[-1,[1.0,0.0,0.0,0.0]],[7,0.00285,3,6],[4,0.463779,4,5],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,1.0,0.0,0.0]],[-1,[0.0,0.0,0.0,1.0]]],[[5,0.270227,1,6],[10,0.056437,2,3],[-1,[0.0,1.0,0.0,0.0]],[2,-0.393968,4,5],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,0.0,1.0]],[-1,[0.0,0.0,1.0,0.0]]],[[7,0.00285,1,6],[2,-1.350933,2,3],[-1,[0.0,1.0,0.0,0.0]],[5,0.249452,4,5],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,0.0,0.0,1.0]]],[[5,0.242455,1,6],[10,0.054875,2,3],[-1,[0.0,1.0,0.0,0.0]],[5,0.017414,4,5],[-1,[0.0,0.0,0.0,1.0]],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]]],[[1,2.104797,1,2],[-1,[0.0,1.0,0.0,0.0]],[7,0.00285,3,6],[6,0.112951,4,5],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,0.0,0.0,1.0]]],[[2,-1.347769,1,2],[-1,[0.0,1.0,0.0,0.0]],[0,0.541195,3,4],[-1,[1.0,0.0,0.0,0.0]],[1,2.877058,5,6],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,0.0,0.0,1.0]]],[[7,0.002845,1,6],[5,0.242455,2,5],[0,0.788003,3,4],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,1.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,0.0,0.0,1.0]]],[[6,0.134849,1,6],[2,-0.393968,2,5],[0,0.791537,3,4],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,1.0,0.0,0.0]],[-1,[0.0,0.0,0.0,1.0]],[-1,[0.0,0.0,1.0,0.0]]],[[5,0.26039,1,10],[2,-1.347916,2,3],[-1,[0.0,1.0,0.0,0.0]],[8,1911.884338,4,7],[0,0.599068,5,6],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,0.0,1.0]],[7,0.002864,8,9],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,0.0,1.0]],[-1,[0.0,0.0,1.0,0.0]]],[[7,0.00285,1,8],[1,2.095122,2,3],[-1,[0.0,1.0,0.0,0.0]],[0,0.759276,4,5],[-1,[1.0,0.0,0.0,0.0]],[2,-0.968599,6,7],[-1,[0.0,1.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,0.0,0.0,1.0]]],[[2,-0.559335,1,4],[1,2.114433,2,3],[-1,[0.0,1.0,0.0,0.0]],[-1,[1.0,0.0,0.0,0.0]],[6,0.115923,5,8],[7,0.002791,6,7],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,0.0,1.0]],[-1,[0.0,0.0,1.0,0.0]]],[[7,0.002911,1,6],[2,-1.347769,2,3],[-1,[0.0,1.0,0.0,0.0]],[0,0.762809,4,5],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,0.0,0.0,1.0]]],[[10,0.295812,1,10],[0,0.7581,2,3],[-1,[1.0,0.0,0.0,0.0]],[3,-0.007459,4,7],[10,0.055375,5,6],[-1,[0.0,1.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[5,0.235733,8,9],[-1,[0.0,1.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,0.0,0.0,1.0]]],[[6,0.115923,1,6],[0,0.537483,2,3],[-1,[1.0,0.0,0.0,0.0]],[2,-0.851676,4,5],[-1,[0.0,1.0,0.0,0.0]],[-1,[0.0,0.0,0.0,1.0]],[-1,[0.0,0.0,1.0,0.0]]],[[9,1190.022278,1,2],[-1,[0.0,0.0,0.0,1.0]],[4,0.4774,3,6],[8,1558.116516,4,5],[-1,[0.0,0.0,1.0,0.0]],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,1.0,0.0,0.0]]],[[9,1189.699402,1,2],[-1,[0.0,0.0,0.0,1.0]],[5,0.242436,3,8],[1,2.108948,4,5],[-1,[0.0,1.0,0.0,0.0]],[0,0.803547,6,7],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,1.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]]],[[10,0.29875,1,8],[4,0.464191,2,7],[2,-0.565193,3,4],[-1,[1.0,0.0,0.0,0.0]],[1,2.872216,5,6],[-1,[0.0,0.0,1.0,0.0]],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,1.0,0.0,0.0]],[-1,[0.0,0.0,0.0,1.0]]],[[2,-1.345503,1,2],[-1,[0.0,1.0,0.0,0.0]],[7,0.00285,3,10],[9,1288.409241,4,7],[6,0.1456,5,6],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[8,1554.904663,8,9],[-1,[0.0,0.0,1.0,0.0]],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,0.0,1.0]]],[[9,1190.680542,1,2],[-1,[0.0,0.0,0.0,1.0]],[4,0.462374,3,12],[2,-0.534931,4,9],[2,-0.565193,5,6],[-1,[1.0,0.0,0.0,0.0]],[9,1247.348877,7,8],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[0,0.674896,10,11],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,1.0,0.0,0.0]]],[[4,0.463779,1,6],[9,1190.022278,2,3],[-1,[0.0,0.0,0.0,1.0]],[5,0.228693,4,5],[-1,[1.0,0.0,0.0,0.0]],[-1,[0.0,0.0,1.0,0.0]],[-1,[0.0,1.0,0.0,0.0]]]]};
+
+    const FS = 8000;
+    const NUM_SAMPLES = 8000;
+    const FFT_SIZE = 8192;
+
+    const CLASSES = [
+      { id: "Healthy",            label: "Healthy",            short: "Healthy",      color: "#15803d", drivers: ["RMS", "FFT_1x_Peak"] },
+      { id: "Rotor_Imbalance",    label: "Rotor Imbalance",    short: "Imbalance",    color: "#b45309", drivers: ["RMS", "FFT_1x_Peak"] },
+      { id: "Shaft_Misalignment", label: "Shaft Misalignment", short: "Misalignment", color: "#c2410c", drivers: ["FFT_2x_Peak", "FFT_3x_Peak"] },
+      { id: "Bearing_Wear",       label: "Bearing Wear",       short: "Bearing",      color: "#b91c1c", drivers: ["HighFreq_Energy", "Spectral_Centroid", "Zero_Crossing_Rate"] }
+    ];
+
+    const FEATURE_COLS = [
+      { k: "RMS",                h: "RMS",       u: "",   fmt: v => v.toFixed(3) },
+      { k: "Crest_Factor",       h: "Crest",     u: "",   fmt: v => v.toFixed(2) },
+      { k: "Kurtosis",           h: "Kurtosis",  u: "",   fmt: v => v.toFixed(2) },
+      { k: "Skewness",           h: "Skewness",  u: "",   fmt: v => v.toFixed(3) },
+      { k: "FFT_1x_Peak",        h: "1x Peak",   u: "",   fmt: v => v.toFixed(3) },
+      { k: "FFT_2x_Peak",        h: "2x Peak",   u: "",   fmt: v => v.toFixed(3) },
+      { k: "FFT_3x_Peak",        h: "3x Peak",   u: "",   fmt: v => v.toFixed(3) },
+      { k: "HighFreq_Energy",    h: "1.5–3 kHz", u: "",   fmt: v => v.toFixed(5) },
+      { k: "Spectral_Centroid",  h: "Centroid",  u: "Hz", fmt: v => v.toFixed(0) },
+      { k: "Spectral_Bandwidth", h: "Bandwidth", u: "Hz", fmt: v => v.toFixed(0) },
+      { k: "Zero_Crossing_Rate", h: "ZCR",       u: "",   fmt: v => v.toFixed(3) }
+    ];
+
+    const state = {
+      rpm: 1800,
+      f0: 30.0,
+      windowType: "rect",
+      fftScale: "lin",
+      timeView: "zoom",
+      fftView: "low",
+      activeTab: "analyzer",
+      activeModel: PRETRAINED_RF,
+      isCustomModel: false,
+      calSamples: [],
+      sessionLog: [],
+      selectedLogIdx: -1,
+      hasData: false,
+      signal: null,
+      fftRawMag: null,
+      fftDispMag: null,
+      fftFreqs: null,
+      features: null,
+      featVec: null,
+      prediction: null,
+      sourceText: "No file loaded"
+    };
+
+    let audioCtx = null;
+
+    // =========================================================================
+    // DSP: RADIX-2 FFT, WINDOWING & 11-FEATURE EXTRACTION
+    // =========================================================================
+    function computeFFT(signal, windowType = "rect") {
+      const N = FFT_SIZE;
+      const re = new Float64Array(N);
+      const im = new Float64Array(N);
+      const len = Math.min(signal.length, N);
+
+      if (windowType === "hann") {
+        for (let i = 0; i < len; i++) {
+          const w = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (len - 1)));
+          re[i] = signal[i] * w * 2.0; // coherent gain compensation
+        }
+      } else {
+        for (let i = 0; i < len; i++) re[i] = signal[i];
+      }
+
+      let j = 0;
+      for (let i = 0; i < N; i++) {
+        if (i < j) { const t = re[i]; re[i] = re[j]; re[j] = t; }
+        let m = N >> 1;
+        while (m >= 1 && j >= m) { j -= m; m >>= 1; }
+        j += m;
+      }
+
+      for (let size = 2; size <= N; size <<= 1) {
+        const half = size >> 1;
+        const ang = -2 * Math.PI / size;
+        const wrStep = Math.cos(ang), wiStep = Math.sin(ang);
+        for (let s = 0; s < N; s += size) {
+          let wr = 1, wi = 0;
+          for (let k = 0; k < half; k++) {
+            const i1 = s + k, i2 = i1 + half;
+            const tr = wr * re[i2] - wi * im[i2];
+            const ti = wr * im[i2] + wi * re[i2];
+            re[i2] = re[i1] - tr; im[i2] = im[i1] - ti;
+            re[i1] += tr;         im[i1] += ti;
+            const nwr = wr * wrStep - wi * wiStep;
+            wi = wr * wiStep + wi * wrStep;
+            wr = nwr;
+          }
+        }
+      }
+
+      const halfN = N / 2;
+      const mag = new Float32Array(halfN);
+      const freqs = new Float32Array(halfN);
+      for (let i = 0; i < halfN; i++) {
+        mag[i] = Math.hypot(re[i], im[i]) / signal.length;
+        freqs[i] = (i * FS) / N;
+      }
+      return { mag, freqs };
+    }
+
+    function extractFeatures(sig, mag, freqs, f0) {
+      const N = sig.length;
+      let sum = 0, sumSq = 0, peak = 0, zcrCount = 0;
+      for (let i = 0; i < N; i++) {
+        const v = sig[i];
+        sum += v; sumSq += v * v;
+        const a = Math.abs(v);
+        if (a > peak) peak = a;
+        if (i > 0 && ((sig[i - 1] >= 0 && v < 0) || (sig[i - 1] < 0 && v >= 0))) zcrCount++;
+      }
+
+      const mean = sum / N;
+      const rms = Math.sqrt(sumSq / N);
+      const crest = peak / (rms + 1e-8);
+      const zcr = zcrCount / N;
+
+      let m2 = 0, m3 = 0, m4 = 0;
+      for (let i = 0; i < N; i++) {
+        const d = sig[i] - mean, d2 = d * d;
+        m2 += d2; m3 += d2 * d; m4 += d2 * d2;
+      }
+      m2 /= N; m3 /= N; m4 /= N;
+      const std = Math.sqrt(m2 + 1e-12);
+      const skew = m3 / (std * std * std + 1e-12);
+      const kurt = (m4 / (m2 * m2 + 1e-12)) - 3.0;
+
+      let e1x = 0, e2x = 0, e3x = 0, hiSum = 0, hiCnt = 0, mSum = 0, wfSum = 0;
+      for (let i = 0; i < mag.length; i++) {
+        const f = freqs[i], m = mag[i];
+        if (f >= f0 - 5 && f <= f0 + 5 && m > e1x) e1x = m;
+        if (f >= 2 * f0 - 5 && f <= 2 * f0 + 5 && m > e2x) e2x = m;
+        if (f >= 3 * f0 - 5 && f <= 3 * f0 + 5 && m > e3x) e3x = m;
+        if (f >= 1500 && f <= 3000) { hiSum += m; hiCnt++; }
+        mSum += m; wfSum += f * m;
+      }
+
+      const eHigh = hiCnt ? hiSum / hiCnt : 0;
+      const centroid = mSum > 1e-12 ? wfSum / mSum : 0;
+      let bwSum = 0;
+      for (let i = 0; i < mag.length; i++) {
+        const df = freqs[i] - centroid;
+        bwSum += mag[i] * df * df;
+      }
+      const bw = mSum > 1e-12 ? Math.sqrt(bwSum / mSum) : 0;
+
+      const obj = {
+        RMS: rms, Crest_Factor: crest, Kurtosis: kurt, Skewness: skew,
+        FFT_1x_Peak: e1x, FFT_2x_Peak: e2x, FFT_3x_Peak: e3x,
+        HighFreq_Energy: eHigh, Spectral_Centroid: centroid,
+        Spectral_Bandwidth: bw, Zero_Crossing_Rate: zcr
+      };
+      const vec = [rms, crest, kurt, skew, e1x, e2x, e3x, eHigh, centroid, bw, zcr];
+      return { obj, vec };
+    }
+
+    // =========================================================================
+    // RANDOM FOREST INFERENCE & ANOMALY SCORE
+    // =========================================================================
+    function evalTree(nodes, x) {
+      let idx = 0;
+      while (true) {
+        const node = nodes[idx];
+        if (node[0] === -1) return node[1];
+        idx = x[node[0]] <= node[1] ? node[2] : node[3];
+      }
+    }
+
+    function predictRF(model, x) {
+      const nClasses = CLASSES.length;
+      const probSum = new Array(nClasses).fill(0);
+      const treeVotes = [];
+
+      for (let t = 0; t < model.trees.length; t++) {
+        const p = evalTree(model.trees[t], x);
+        let bestC = 0;
+        for (let c = 0; c < nClasses; c++) {
+          probSum[c] += p[c];
+          if (p[c] > p[bestC]) bestC = c;
+        }
+        treeVotes.push(bestC);
+      }
+
+      const probs = probSum.map(s => s / model.trees.length);
+      let bestIdx = 0;
+      for (let c = 1; c < nClasses; c++) if (probs[c] > probs[bestIdx]) bestIdx = c;
+      const voteCount = treeVotes.filter(v => v === bestIdx).length;
+
+      // Anomaly score: RMS z-distance from predicted class training centroid
+      let zDist = 0;
+      if (model.class_stats && model.class_stats[bestIdx]) {
+        const st = model.class_stats[bestIdx];
+        let sq = 0;
+        for (let i = 0; i < x.length; i++) {
+          const z = (x[i] - st.mean[i]) / (st.std[i] + 1e-6);
+          sq += Math.min(z * z, 100);
+        }
+        zDist = Math.sqrt(sq / x.length);
+      }
+
+      return { bestIdx, probs, treeVotes, voteCount, nTrees: model.trees.length, zDist };
+    }
+
+    // =========================================================================
+    // IN-BROWSER CUSTOM RANDOM FOREST TRAINER (CART + BAGGING)
+    // =========================================================================
+    function gini(labels) {
+      const n = labels.length;
+      if (!n) return 0;
+      const counts = [0, 0, 0, 0];
+      for (let i = 0; i < n; i++) counts[labels[i]]++;
+      let g = 1.0;
+      for (let c = 0; c < 4; c++) { const p = counts[c] / n; g -= p * p; }
+      return g;
+    }
+
+    function buildCartTree(X, y, maxDepth = 5, nFeatSub = 4) {
+      const nodes = [];
+      function build(idxs, depth) {
+        const counts = [0, 0, 0, 0];
+        for (const i of idxs) counts[y[i]]++;
+        const probs = counts.map(c => +(c / idxs.length).toFixed(4));
+        const pure = counts.filter(c => c > 0).length <= 1;
+
+        if (pure || depth >= maxDepth || idxs.length < 3) {
+          const id = nodes.length;
+          nodes.push([-1, probs]);
+          return id;
+        }
+
+        // Random feature subset
+        const featPool = Array.from({ length: 11 }, (_, i) => i);
+        for (let i = featPool.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [featPool[i], featPool[j]] = [featPool[j], featPool[i]];
+        }
+        const feats = featPool.slice(0, nFeatSub);
+
+        let bestGain = -1, bestF = -1, bestThr = 0, bestL = null, bestR = null;
+        const parentG = gini(idxs.map(i => y[i]));
+
+        for (const f of feats) {
+          const vals = idxs.map(i => X[i][f]).sort((a, b) => a - b);
+          for (let k = 0; k < vals.length - 1; k++) {
+            if (vals[k] === vals[k + 1]) continue;
+            const thr = (vals[k] + vals[k + 1]) / 2;
+            const L = [], R = [];
+            for (const i of idxs) (X[i][f] <= thr ? L : R).push(i);
+            if (!L.length || !R.length) continue;
+            const g = (L.length * gini(L.map(i => y[i])) + R.length * gini(R.map(i => y[i]))) / idxs.length;
+            const gain = parentG - g;
+            if (gain > bestGain) {
+              bestGain = gain; bestF = f; bestThr = thr; bestL = L; bestR = R;
+            }
+          }
+        }
+
+        if (bestGain <= 1e-6 || !bestL) {
+          const id = nodes.length;
+          nodes.push([-1, probs]);
+          return id;
+        }
+
+        const myId = nodes.length;
+        nodes.push([bestF, bestThr, -1, -1]);
+        nodes[myId][2] = build(bestL, depth + 1);
+        nodes[myId][3] = build(bestR, depth + 1);
+        return myId;
+      }
+
+      build(Array.from({ length: X.length }, (_, i) => i), 0);
+      return nodes;
+    }
+
+    function trainCustomRF(samples, nTrees = 25) {
+      const X = samples.map(s => s.vec);
+      const y = samples.map(s => s.label);
+      const trees = [];
+      for (let t = 0; t < nTrees; t++) {
+        const bx = [], by = [];
+        for (let i = 0; i < X.length; i++) {
+          const r = Math.floor(Math.random() * X.length);
+          bx.push(X[r]); by.push(y[r]);
+        }
+        trees.push(buildCartTree(bx, by, 5, 4));
+      }
+      // Per-class stats
+      const class_stats = [];
+      for (let c = 0; c < 4; c++) {
+        const sub = X.filter((_, i) => y[i] === c);
+        if (!sub.length) { class_stats.push(null); continue; }
+        const mean = Array(11).fill(0), std = Array(11).fill(0);
+        for (const v of sub) for (let j = 0; j < 11; j++) mean[j] += v[j] / sub.length;
+        for (const v of sub) for (let j = 0; j < 11; j++) std[j] += (v[j] - mean[j]) ** 2 / sub.length;
+        class_stats.push({ mean, std: std.map(v => Math.sqrt(v) + 0.05) });
+      }
+      return {
+        n_trees: nTrees,
+        max_depth: 5,
+        train_samples: X.length,
+        test_accuracy: null,
+        importances: Array(11).fill(1 / 11),
+        class_stats,
+        trees
+      };
+    }
+
+    // =========================================================================
+    // WAV DECODER & LIVE MICROPHONE CAPTURE
+    // =========================================================================
+    function parseWav(buffer) {
+      const view = new DataView(buffer);
+      const str = (off, n) => { let s = ""; for (let i = 0; i < n; i++) s += String.fromCharCode(view.getUint8(off + i)); return s; };
+      if (buffer.byteLength < 44 || str(0, 4) !== "RIFF" || str(8, 4) !== "WAVE") return null;
+
+      let off = 12, fmt = 1, ch = 1, sr = FS, bps = 16, dOff = -1, dSize = 0;
+      while (off + 8 <= buffer.byteLength) {
+        const id = str(off, 4), sz = view.getUint32(off + 4, true);
+        if (id === "fmt ") {
+          fmt = view.getUint16(off + 8, true);
+          ch  = view.getUint16(off + 10, true);
+          sr  = view.getUint32(off + 12, true);
+          bps = view.getUint16(off + 22, true);
+        } else if (id === "data") {
+          dOff = off + 8;
+          dSize = Math.min(sz, buffer.byteLength - dOff);
+          break;
+        }
+        off += 8 + sz + (sz % 2);
+      }
+      if (dOff < 0) return null;
+
+      const bytes = bps / 8;
+      const frames = Math.floor(dSize / (bytes * ch));
+      const mono = new Float32Array(frames);
+      for (let i = 0; i < frames; i++) {
+        let sum = 0;
+        for (let c = 0; c < ch; c++) {
+          const p = dOff + (i * ch + c) * bytes;
+          if (fmt === 3 && bps === 32) sum += view.getFloat32(p, true);
+          else if (fmt === 1 && bps === 16) sum += view.getInt16(p, true) / 32768;
+          else if (fmt === 1 && bps === 8)  sum += (view.getUint8(p) - 128) / 128;
+          else if (fmt === 1 && bps === 24) {
+            let v = view.getUint8(p) | (view.getUint8(p + 1) << 8) | (view.getUint8(p + 2) << 16);
+            if (v & 0x800000) v |= ~0xFFFFFF;
+            sum += v / 8388608;
+          } else if (fmt === 1 && bps === 32) sum += view.getInt32(p, true) / 2147483648;
+        }
+        mono[i] = sum / ch;
+      }
+      return { samples: mono, sampleRate: sr };
+    }
+
+    function resample(samples, srcSr) {
+      const out = new Float32Array(NUM_SAMPLES);
+      if (srcSr === FS) {
+        const n = Math.min(samples.length, NUM_SAMPLES);
+        for (let i = 0; i < n; i++) out[i] = samples[i];
+        return out;
+      }
+      const ratio = srcSr / FS;
+      const n = Math.min(NUM_SAMPLES, Math.floor(samples.length / ratio));
+      for (let i = 0; i < n; i++) {
+        const x = i * ratio, i0 = Math.floor(x), i1 = Math.min(i0 + 1, samples.length - 1);
+        out[i] = samples[i0] * (1 - (x - i0)) + samples[i1] * (x - i0);
+      }
+      return out;
+    }
+
+    async function loadFiles(fileList) {
+      const errEl = document.getElementById("errMsg");
+      errEl.style.display = "none";
+      for (const file of fileList) {
+        try {
+          const buf = await file.arrayBuffer();
+          let parsed = parseWav(buf);
+          if (!parsed) {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const dec = await audioCtx.decodeAudioData(buf.slice(0));
+            parsed = { samples: dec.getChannelData(0), sampleRate: dec.sampleRate };
+          }
+          const sig = resample(parsed.samples, parsed.sampleRate);
+          analyzeSignal(sig, `${file.name} (${parsed.sampleRate} Hz)`, true);
+        } catch (e) {
+          errEl.textContent = `Error (${file.name}): ${e.message}`;
+          errEl.style.display = "inline";
+        }
+      }
+    }
+
+    async function recordMicrophone() {
+      const btn = document.getElementById("micBtn");
+      const errEl = document.getElementById("errMsg");
+      errEl.style.display = "none";
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        errEl.textContent = "Mic API unavailable in this browser context.";
+        errEl.style.display = "inline";
+        return;
+      }
+      try {
+        btn.disabled = true;
+        btn.classList.add("rec-active");
+        btn.textContent = "Recording 1.0s...";
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") await audioCtx.resume();
+
+        const src = audioCtx.createMediaStreamSource(stream);
+        const proc = audioCtx.createScriptProcessor(4096, 1, 1);
+        const chunks = [];
+        let collected = 0;
+        const targetRaw = Math.ceil(audioCtx.sampleRate * 1.05);
+
+        await new Promise(resolve => {
+          proc.onaudioprocess = e => {
+            const ch = e.inputBuffer.getChannelData(0);
+            chunks.push(new Float32Array(ch));
+            collected += ch.length;
+            if (collected >= targetRaw) {
+              proc.disconnect();
+              src.disconnect();
+              stream.getTracks().forEach(t => t.stop());
+              resolve();
+            }
+          };
+          src.connect(proc);
+          proc.connect(audioCtx.destination);
+        });
+
+        const merged = new Float32Array(collected);
+        let pos = 0;
+        for (const c of chunks) { merged.set(c, pos); pos += c.length; }
+        const sig = resample(merged, audioCtx.sampleRate);
+        analyzeSignal(sig, `Mic Capture (${new Date().toLocaleTimeString()})`, true);
+      } catch (e) {
+        errEl.textContent = `Mic error: ${e.message}`;
+        errEl.style.display = "inline";
+      } finally {
+        btn.disabled = false;
+        btn.classList.remove("rec-active");
+        btn.textContent = "Record Mic";
+      }
+    }
+
+    function playSignal() {
+      if (!state.hasData) return;
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const buf = audioCtx.createBuffer(1, state.signal.length, FS);
+      const ch = buf.getChannelData(0);
+      let maxA = 0;
+      for (let i = 0; i < state.signal.length; i++) if (Math.abs(state.signal[i]) > maxA) maxA = Math.abs(state.signal[i]);
+      const sc = maxA > 1e-6 ? 0.65 / maxA : 1;
+      for (let i = 0; i < state.signal.length; i++) ch[i] = state.signal[i] * sc;
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(audioCtx.destination);
+      src.start();
+    }
+
+    function exportSessionCSV() {
+      if (!state.sessionLog.length) return;
+      const header = ["Index","Timestamp","Source","RPM","Prediction","Confidence_Pct","Votes","Anomaly_Z",
+        ...FEATURE_COLS.map(c => c.k)].join(",");
+      const rows = state.sessionLog.map((r, i) => [
+        i + 1, r.time, `"${r.source.replace(/"/g, '""')}"`, r.rpm, r.predLabel,
+        r.conf.toFixed(1), `${r.voteCount}/${r.nTrees}`, r.zDist.toFixed(2),
+        ...FEATURE_COLS.map(c => r.features[c.k].toFixed(6))
+      ].join(","));
+      const csv = [header, ...rows].join("\n");
+      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `vibration_session_${Date.now()}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // =========================================================================
+    // CANVAS PLOTS + INTERACTIVE CROSSHAIR + STFT SPECTROGRAM
+    // =========================================================================
+    const plotMeta = { time: null, fft: null };
+
+    function initCanvas(id) {
+      const c = document.getElementById(id);
+      const dpr = window.devicePixelRatio || 1;
+      const r = c.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return null;
+      c.width = Math.floor(r.width * dpr);
+      c.height = Math.floor(r.height * dpr);
+      const ctx = c.getContext("2d");
+      ctx.scale(dpr, dpr);
+      return { ctx, w: r.width, h: r.height };
+    }
+
+    function drawTime(hoverX = null) {
+      const g = initCanvas("timeCanvas");
+      if (!g) return;
+      const { ctx, w, h } = g;
+      const pad = { t: 14, r: 12, b: 22, l: 42 };
+      const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, h);
+
+      let maxA = 1.0;
+      const maxN = state.timeView === "zoom" ? Math.floor(0.2 * FS) : NUM_SAMPLES;
+      if (state.hasData) {
+        maxA = 0.5;
+        for (let i = 0; i < maxN; i++) if (Math.abs(state.signal[i]) > maxA) maxA = Math.abs(state.signal[i]);
+        maxA *= 1.15;
+      }
+
+      plotMeta.time = { pad, pw, ph, maxN, maxA };
+
+      ctx.strokeStyle = "#eceef0";
+      ctx.lineWidth = 1;
+      ctx.font = "10px ui-monospace, monospace";
+      ctx.fillStyle = "#6b7280";
+      for (let i = 0; i <= 4; i++) {
+        const y = pad.t + (ph * i) / 4;
+        ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
+        ctx.fillText((maxA * (1 - i / 2)).toFixed(1), 5, y + 3.5);
+      }
+
+      ctx.strokeStyle = "#d1d5db";
+      ctx.strokeRect(pad.l, pad.t, pw, ph);
+      const midY = pad.t + ph / 2;
+      ctx.beginPath(); ctx.moveTo(pad.l, midY); ctx.lineTo(w - pad.r, midY); ctx.stroke();
+
+      if (state.hasData) {
+        // Dashed +/- RMS lines
+        const rmsOff = (state.features.RMS / maxA) * (ph / 2);
+        ctx.strokeStyle = "rgba(180, 83, 9, 0.45)";
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(pad.l, midY - rmsOff); ctx.lineTo(w - pad.r, midY - rmsOff);
+        ctx.moveTo(pad.l, midY + rmsOff); ctx.lineTo(w - pad.r, midY + rmsOff);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Waveform
+        ctx.strokeStyle = "#1d4ed8";
+        ctx.lineWidth = 1.15;
+        ctx.beginPath();
+        const step = Math.max(1, Math.floor(maxN / pw));
+        for (let i = 0; i < maxN; i += step) {
+          const x = pad.l + (i / maxN) * pw;
+          const y = midY - (state.signal[i] / maxA) * (ph / 2);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // Crosshair
+        if (hoverX !== null && hoverX >= pad.l && hoverX <= pad.l + pw) {
+          const frac = (hoverX - pad.l) / pw;
+          const sIdx = Math.min(maxN - 1, Math.max(0, Math.floor(frac * maxN)));
+          ctx.strokeStyle = "#9ca3af";
+          ctx.setLineDash([2, 2]);
+          ctx.beginPath(); ctx.moveTo(hoverX, pad.t); ctx.lineTo(hoverX, pad.t + ph); ctx.stroke();
+          ctx.setLineDash([]);
+          document.getElementById("timeCursor").textContent =
+            `t=${((sIdx / FS) * 1000).toFixed(1)} ms | A=${state.signal[sIdx].toFixed(3)}`;
+        }
+      }
+
+      const maxT = state.timeView === "zoom" ? 0.2 : 1.0;
+      ctx.fillStyle = "#6b7280";
+      for (let i = 0; i <= 4; i++) {
+        const x = pad.l + (pw * i) / 4;
+        ctx.fillText(((maxT * i) / 4).toFixed(2) + "s", x - 12, h - 5);
+      }
+    }
+
+    function drawFFT(hoverX = null) {
+      const g = initCanvas("fftCanvas");
+      if (!g) return;
+      const { ctx, w, h } = g;
+      const pad = { t: 18, r: 12, b: 22, l: 46 };
+      const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, h);
+
+      const maxF = state.fftView === "low" ? Math.max(150, Math.ceil(state.f0 * 5.2)) : 4000;
+      const isDb = state.fftScale === "db";
+      const mag = state.fftDispMag;
+      const freqs = state.fftFreqs;
+
+      let yMin = 0, yMax = 1.0;
+      if (isDb) { yMin = -90; yMax = 10; }
+      else if (state.hasData) {
+        yMax = 0.05;
+        for (let i = 0; i < freqs.length && freqs[i] <= maxF; i++) if (mag[i] > yMax) yMax = mag[i];
+        yMax *= 1.15;
+      }
+
+      plotMeta.fft = { pad, pw, ph, maxF, isDb, yMin, yMax };
+
+      if (state.fftView === "full") {
+        const x1 = pad.l + (1500 / maxF) * pw;
+        const x2 = pad.l + (3000 / maxF) * pw;
+        ctx.fillStyle = "rgba(185, 28, 28, 0.06)";
+        ctx.fillRect(x1, pad.t, x2 - x1, ph);
+        ctx.fillStyle = "#991b1b";
+        ctx.font = "10px ui-monospace, monospace";
+        ctx.fillText("1.5–3 kHz", x1 + 4, pad.t + 12);
+      }
+
+      ctx.strokeStyle = "#eceef0";
+      ctx.lineWidth = 1;
+      ctx.font = "10px ui-monospace, monospace";
+      ctx.fillStyle = "#6b7280";
+      for (let i = 0; i <= 4; i++) {
+        const y = pad.t + (ph * i) / 4;
+        ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
+        const val = yMax - ((yMax - yMin) * i) / 4;
+        ctx.fillText(isDb ? `${val.toFixed(0)}dB` : val.toFixed(2), 3, y + 3.5);
+      }
+
+      ctx.strokeStyle = "#d1d5db";
+      ctx.strokeRect(pad.l, pad.t, pw, ph);
+
+      if (state.fftView === "low") {
+        [1, 2, 3, 4, 5].forEach(k => {
+          const fm = k * state.f0;
+          if (fm > maxF) return;
+          const x = pad.l + (fm / maxF) * pw;
+          ctx.strokeStyle = "#9ca3af";
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = "#4b5563";
+          ctx.fillText(`${k}x`, x - 6, pad.t - 4);
+        });
+      }
+
+      if (state.hasData) {
+        ctx.strokeStyle = "#111827";
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        for (let i = 0; i < freqs.length && freqs[i] <= maxF; i++) {
+          const x = pad.l + (freqs[i] / maxF) * pw;
+          const rawV = isDb ? 20 * Math.log10(mag[i] + 1e-6) : mag[i];
+          const clamped = Math.max(yMin, Math.min(yMax, rawV));
+          const y = pad.t + ph - ((clamped - yMin) / (yMax - yMin)) * ph;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        if (hoverX !== null && hoverX >= pad.l && hoverX <= pad.l + pw) {
+          const fHover = ((hoverX - pad.l) / pw) * maxF;
+          const bin = Math.min(freqs.length - 1, Math.max(0, Math.round((fHover * FFT_SIZE) / FS)));
+          const valStr = isDb ? `${(20 * Math.log10(mag[bin] + 1e-6)).toFixed(1)} dB` : mag[bin].toFixed(4);
+          ctx.strokeStyle = "#9ca3af";
+          ctx.setLineDash([2, 2]);
+          ctx.beginPath(); ctx.moveTo(hoverX, pad.t); ctx.lineTo(hoverX, pad.t + ph); ctx.stroke();
+          ctx.setLineDash([]);
+          document.getElementById("fftCursor").textContent =
+            `${freqs[bin].toFixed(1)} Hz (${(freqs[bin] / state.f0).toFixed(2)}x) | ${valStr}`;
+        }
+      }
+
+      ctx.fillStyle = "#6b7280";
+      for (let i = 0; i <= 5; i++) {
+        const x = pad.l + (pw * i) / 5;
+        ctx.fillText(`${Math.round((maxF * i) / 5)}`, x - 10, h - 5);
+      }
+    }
+
+    function drawSpectrogram() {
+      const g = initCanvas("specCanvas");
+      if (!g) return;
+      const { ctx, w, h } = g;
+      const pad = { t: 10, r: 16, b: 24, l: 46 };
+      const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, h);
+
+      if (!state.hasData) {
+        ctx.strokeStyle = "#d1d5db";
+        ctx.strokeRect(pad.l, pad.t, pw, ph);
+        return;
+      }
+
+      // 256-pt STFT with 50% overlap (hop = 128)
+      const winSize = 256, hop = 128;
+      const nFrames = Math.floor((state.signal.length - winSize) / hop) + 1;
+      const nBins = winSize / 2;
+      const hann = new Float32Array(winSize);
+      for (let i = 0; i < winSize; i++) hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (winSize - 1)));
+
+      const off = document.createElement("canvas");
+      off.width = nFrames;
+      off.height = nBins;
+      const octx = off.getContext("2d");
+      const img = octx.createImageData(nFrames, nBins);
+
+      const re = new Float64Array(winSize);
+      const im = new Float64Array(winSize);
+
+      for (let fr = 0; fr < nFrames; fr++) {
+        const start = fr * hop;
+        for (let i = 0; i < winSize; i++) { re[i] = state.signal[start + i] * hann[i]; im[i] = 0; }
+        // In-place 256-pt FFT
+        let j = 0;
+        for (let i = 0; i < winSize; i++) {
+          if (i < j) { const t = re[i]; re[i] = re[j]; re[j] = t; }
+          let m = winSize >> 1;
+          while (m >= 1 && j >= m) { j -= m; m >>= 1; }
+          j += m;
+        }
+        for (let size = 2; size <= winSize; size <<= 1) {
+          const half = size >> 1, ang = -2 * Math.PI / size;
+          const wrS = Math.cos(ang), wiS = Math.sin(ang);
+          for (let s = 0; s < winSize; s += size) {
+            let wr = 1, wi = 0;
+            for (let k = 0; k < half; k++) {
+              const i1 = s + k, i2 = i1 + half;
+              const tr = wr * re[i2] - wi * im[i2], ti = wr * im[i2] + wi * re[i2];
+              re[i2] = re[i1] - tr; im[i2] = im[i1] - ti;
+              re[i1] += tr; im[i1] += ti;
+              const nwr = wr * wrS - wi * wiS; wi = wr * wiS + wi * wrS; wr = nwr;
+            }
+          }
+        }
+
+        for (let b = 0; b < nBins; b++) {
+          const mag = Math.hypot(re[b], im[b]) / winSize;
+          const db = 20 * Math.log10(mag + 1e-6);
+          const norm = Math.max(0, Math.min(1, (db + 65) / 55)); // -65 dB to -10 dB
+          // Scientific light-to-deep-blue-amber colormap
+          const rC = Math.round(norm < 0.6 ? 250 - norm * 320 : 58 + (norm - 0.6) * 460);
+          const gC = Math.round(norm < 0.5 ? 250 - norm * 240 : 130 - (norm - 0.5) * 180);
+          const bC = Math.round(norm < 0.5 ? 252 - norm * 120 : 192 - (norm - 0.5) * 320);
+          const py = nBins - 1 - b;
+          const idx = (py * nFrames + fr) * 4;
+          img.data[idx] = Math.max(0, Math.min(255, rC));
+          img.data[idx + 1] = Math.max(0, Math.min(255, gC));
+          img.data[idx + 2] = Math.max(0, Math.min(255, bC));
+          img.data[idx + 3] = 255;
+        }
+      }
+
+      octx.putImageData(img, 0, 0);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(off, pad.l, pad.t, pw, ph);
+      ctx.strokeStyle = "#d1d5db";
+      ctx.strokeRect(pad.l, pad.t, pw, ph);
+
+      ctx.font = "10px ui-monospace, monospace";
+      ctx.fillStyle = "#6b7280";
+      for (let i = 0; i <= 4; i++) {
+        const y = pad.t + (ph * i) / 4;
+        ctx.fillText(`${4000 - i * 1000}`, 4, y + 3.5);
+      }
+      for (let i = 0; i <= 4; i++) {
+        const x = pad.l + (pw * i) / 4;
+        ctx.fillText(`${(i * 0.25).toFixed(2)}s`, x - 12, h - 6);
+      }
+    }
+
+    // =========================================================================
+    // PIPELINE & UI RENDERING
+    // =========================================================================
+    function analyzeSignal(sig, sourceLabel, addToLog = false) {
+      state.hasData = true;
+      state.signal = sig;
+      state.sourceText = sourceLabel;
+
+      // Always extract features from standard Rect FFT so RF matches training distribution
+      const rawFFT = computeFFT(sig, "rect");
+      state.fftRawMag = rawFFT.mag;
+      state.fftFreqs = rawFFT.freqs;
+      state.fftDispMag = state.windowType === "rect" ? rawFFT.mag : computeFFT(sig, "hann").mag;
+
+      const { obj, vec } = extractFeatures(sig, rawFFT.mag, rawFFT.freqs, state.f0);
+      state.features = obj;
+      state.featVec = vec;
+      state.prediction = predictRF(state.activeModel, vec);
+
+      if (CLASSES[state.prediction.bestIdx].id === "Bearing_Wear") {
+        state.fftView = "full";
+        document.getElementById("fftFullBtn").classList.add("active");
+        document.getElementById("fftLowBtn").classList.remove("active");
+      } else {
+        state.fftView = "low";
+        document.getElementById("fftLowBtn").classList.add("active");
+        document.getElementById("fftFullBtn").classList.remove("active");
+      }
+
+      if (addToLog) {
+        const cls = CLASSES[state.prediction.bestIdx];
+        state.sessionLog.unshift({
+          time: new Date().toLocaleTimeString(),
+          source: sourceLabel,
+          rpm: state.rpm,
+          signal: new Float32Array(sig),
+          predLabel: cls.label,
+          predColor: cls.color,
+          conf: state.prediction.probs[state.prediction.bestIdx] * 100,
+          voteCount: state.prediction.voteCount,
+          nTrees: state.prediction.nTrees,
+          zDist: state.prediction.zDist,
+          features: { ...obj }
+        });
+        state.selectedLogIdx = 0;
+      }
+
+      renderAll();
+    }
+
+    function renderHarmonicTable() {
+      const body = document.getElementById("harmonicBody");
+      if (!state.hasData) {
+        body.innerHTML = `<tr><td colspan="5" class="sans" style="color:var(--ink-3);">--</td></tr>`;
+        return;
+      }
+      const freqs = state.fftRawMag ? state.fftFreqs : [];
+      const mag = state.fftRawMag;
+      const ref1x = state.features.FFT_1x_Peak + 1e-8;
+
+      const bands = [
+        { name: "0.5x (Sub-sync)", f: 0.5 * state.f0, bw: 4 },
+        { name: "1x (Fundamental)", f: 1.0 * state.f0, bw: 5 },
+        { name: "2x (2nd Harmonic)", f: 2.0 * state.f0, bw: 5 },
+        { name: "3x (3rd Harmonic)", f: 3.0 * state.f0, bw: 5 },
+        { name: "4x (4th Harmonic)", f: 4.0 * state.f0, bw: 5 },
+        { name: "5x (5th Harmonic)", f: 5.0 * state.f0, bw: 5 },
+        { name: "Bearing Band (1.5–3 kHz)", f: 2250, bw: 750 }
+      ];
+
+      body.innerHTML = bands.map(b => {
+        let pAmp = 0, pFreq = b.f;
+        for (let i = 0; i < freqs.length; i++) {
+          if (freqs[i] >= b.f - b.bw && freqs[i] <= b.f + b.bw && mag[i] > pAmp) {
+            pAmp = mag[i]; pFreq = freqs[i];
+          }
+        }
+        const relDb = 20 * Math.log10((pAmp + 1e-8) / ref1x);
+        return `
+          <tr>
+            <td class="sans">${b.name}</td>
+            <td>${b.f.toFixed(1)} Hz</td>
+            <td>${pFreq.toFixed(1)} Hz</td>
+            <td>${pAmp.toFixed(4)}</td>
+            <td>${relDb >= 0 ? "+" : ""}${relDb.toFixed(1)} dB</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function renderSessionLog() {
+      document.getElementById("logCount").textContent = state.sessionLog.length;
+      document.getElementById("csvBtn").disabled = !state.sessionLog.length;
+      document.getElementById("sessionCsvBtn").disabled = !state.sessionLog.length;
+      document.getElementById("clearLogBtn").disabled = !state.sessionLog.length;
+
+      const body = document.getElementById("sessionBody");
+      if (!state.sessionLog.length) {
+        body.innerHTML = `<tr><td colspan="13" class="sans" style="color:var(--ink-3);">No recordings analyzed in this session.</td></tr>`;
+        return;
+      }
+
+      body.innerHTML = state.sessionLog.map((r, i) => `
+        <tr class="clickable ${i === state.selectedLogIdx ? "selected" : ""}" data-idx="${i}">
+          <td>${state.sessionLog.length - i}</td>
+          <td>${r.time}</td>
+          <td class="sans">${r.source}</td>
+          <td>${r.rpm}</td>
+          <td class="sans" style="color:${r.predColor}; font-weight:600;">${r.predLabel}</td>
+          <td>${r.conf.toFixed(1)}%</td>
+          <td>${r.voteCount}/${r.nTrees}</td>
+          <td>${r.zDist.toFixed(2)}</td>
+          <td>${r.features.RMS.toFixed(3)}</td>
+          <td>${r.features.FFT_1x_Peak.toFixed(3)}</td>
+          <td>${r.features.FFT_2x_Peak.toFixed(3)}</td>
+          <td>${r.features.FFT_3x_Peak.toFixed(3)}</td>
+          <td>${r.features.HighFreq_Energy.toFixed(5)}</td>
+        </tr>
+      `).join("");
+
+      body.querySelectorAll("tr.clickable").forEach(tr => {
+        tr.addEventListener("click", () => {
+          const idx = parseInt(tr.dataset.idx, 10);
+          const rec = state.sessionLog[idx];
+          state.selectedLogIdx = idx;
+          state.rpm = rec.rpm;
+          state.f0 = rec.rpm / 60;
+          document.getElementById("rpmInput").value = rec.rpm;
+          analyzeSignal(rec.signal, rec.source, false);
+          switchTab("analyzer");
+        });
+      });
+    }
+
+    function renderModelTab() {
+      const m = state.activeModel;
+      document.getElementById("modelBadge").textContent = state.isCustomModel ? `Custom RF-${m.n_trees}` : `Pretrained RF-${m.n_trees}`;
+      document.getElementById("modelStats").innerHTML = `
+        <span>Algorithm: <strong>Random Forest (${m.n_trees} CART trees, max depth ${m.max_depth})</strong></span>
+        <span>Training Set: <strong>${m.train_samples} samples</strong>${m.test_accuracy ? ` &bull; Holdout Acc: <strong>${m.test_accuracy}%</strong>` : ""}</span>
+        <span>Current Votes: <strong>${state.hasData ? `${state.prediction.voteCount}/${state.prediction.nTrees} (${CLASSES[state.prediction.bestIdx].label})` : "--"}</strong></span>
+      `;
+
+      // Per-tree vote grid
+      const vg = document.getElementById("voteGrid");
+      if (!state.hasData) {
+        vg.innerHTML = Array.from({ length: m.n_trees }, () => `<div class="vote-cell"></div>`).join("");
+      } else {
+        vg.innerHTML = state.prediction.treeVotes.map((cIdx, t) =>
+          `<div class="vote-cell" title="Tree ${t + 1}: ${CLASSES[cIdx].label}" style="background:${CLASSES[cIdx].color};"></div>`
+        ).join("");
+      }
+
+      // Feature importances
+      const maxImp = Math.max(...m.importances, 0.01);
+      document.getElementById("impChart").innerHTML = FEATURE_COLS.map((c, i) => {
+        const val = m.importances[i] || 0;
+        return `
+          <div class="imp-row">
+            <span>${c.h}</span>
+            <div class="imp-bar"><div style="width:${(val / maxImp) * 100}%;"></div></div>
+            <span style="font-family:var(--mono); text-align:right;">${(val * 100).toFixed(1)}%</span>
+          </div>
+        `;
+      }).join("");
+
+      // Calibration controls
+      const counts = [0, 0, 0, 0];
+      state.calSamples.forEach(s => counts[s.label]++);
+      const distinctClasses = counts.filter(c => c > 0).length;
+      document.getElementById("calCount").textContent = `${state.calSamples.length} samples`;
+      document.getElementById("addCalBtn").disabled = !state.hasData;
+      document.getElementById("trainCalBtn").disabled = distinctClasses < 2 || state.calSamples.length < 4;
+      document.getElementById("resetModelBtn").disabled = !state.isCustomModel;
+      document.getElementById("calStatus").innerHTML =
+        `<span>H:${counts[0]} &bull; Imb:${counts[1]} &bull; Mis:${counts[2]} &bull; Brg:${counts[3]}</span>`;
+
+      document.getElementById("genReportBtn").disabled = !state.hasData;
+    }
+
+    function renderAll() {
+      document.getElementById("featHeader").innerHTML = FEATURE_COLS.map(c => `<th>${c.h}</th>`).join("");
+      document.getElementById("playBtn").disabled = !state.hasData;
+      document.getElementById("sourceMeta").textContent = state.sourceText;
+
+      const lbl = document.getElementById("predLabel");
+      const confEl = document.getElementById("confValue");
+
+      if (!state.hasData) {
+        lbl.textContent = "--";
+        lbl.style.color = "var(--ink-3)";
+        confEl.textContent = "";
+        document.getElementById("probsGrid").innerHTML = CLASSES.map(c => `
+          <div class="prob-item">
+            <div class="prob-head"><span>${c.short}</span><span class="pct">--</span></div>
+            <div class="prob-bar"><div style="width:0%; background:${c.color};"></div></div>
+          </div>
+        `).join("");
+        document.getElementById("acqMeta").innerHTML = `
+          <span>Fs: <strong>${FS} Hz</strong> &bull; 1x: <strong>${state.f0.toFixed(1)} Hz</strong></span>
+          <span>Model: <strong>${state.isCustomModel ? "Custom RF" : "RF-40"}</strong></span>
+        `;
+        document.getElementById("featRow").innerHTML = FEATURE_COLS.map(() => `<td>--</td>`).join("");
+      } else {
+        const cls = CLASSES[state.prediction.bestIdx];
+        const conf = (state.prediction.probs[state.prediction.bestIdx] * 100).toFixed(1);
+        const ood = state.prediction.zDist > 3.5;
+
+        lbl.textContent = cls.label;
+        lbl.style.color = cls.color;
+        confEl.textContent = `${conf}%`;
+
+        document.getElementById("probsGrid").innerHTML = CLASSES.map((c, i) => {
+          const p = (state.prediction.probs[i] * 100).toFixed(1);
+          return `
+            <div class="prob-item">
+              <div class="prob-head"><span>${c.short}</span><span class="pct">${p}%</span></div>
+              <div class="prob-bar"><div style="width:${p}%; background:${c.color};"></div></div>
+            </div>
+          `;
+        }).join("");
+
+        document.getElementById("acqMeta").innerHTML = `
+          <span>Votes: <strong>${state.prediction.voteCount}/${state.prediction.nTrees}</strong> &bull; 1x: <strong>${state.f0.toFixed(1)} Hz</strong></span>
+          <span>Anomaly z: <strong>${state.prediction.zDist.toFixed(2)}</strong> <span class="tag-ood ${ood ? "warn" : ""}">${ood ? "OOD" : "IN-DIST"}</span></span>
+        `;
+
+        const f = state.features;
+        document.getElementById("featRow").innerHTML = FEATURE_COLS.map(c => {
+          const clsName = cls.drivers.includes(c.k) ? "key-driver" : "";
+          return `<td class="${clsName}">${c.fmt(f[c.k])}${c.u ? `<span class="unit">${c.u}</span>` : ""}</td>`;
+        }).join("");
+      }
+
+      if (state.activeTab === "analyzer") { drawTime(); drawFFT(); }
+      if (state.activeTab === "spectrogram") { drawSpectrogram(); renderHarmonicTable(); }
+      renderSessionLog();
+      renderModelTab();
+    }
+
+    // =========================================================================
+    // OPTIONAL GEMINI API DIAGNOSTIC REPORT
+    // =========================================================================
+    async function generateGeminiNote() {
+      const key = document.getElementById("geminiKey").value.trim();
+      const out = document.getElementById("geminiOut");
+      if (!key) { out.textContent = "Enter a Gemini API key first."; return; }
+      if (!state.hasData) return;
+
+      const btn = document.getElementById("genReportBtn");
+      btn.disabled = true;
+      out.textContent = "Querying Gemini...";
+
+      const cls = CLASSES[state.prediction.bestIdx];
+      const prompt = `Write a terse 4-line industrial vibration inspection log entry (no markdown headers, no fluff) for a ${state.rpm} RPM rotating shaft.
+Classification: ${cls.label} (${(state.prediction.probs[state.prediction.bestIdx]*100).toFixed(1)}%, ${state.prediction.voteCount}/${state.prediction.nTrees} RF trees, anomaly z=${state.prediction.zDist.toFixed(2)}).
+Features: RMS=${state.features.RMS.toFixed(3)}, Crest=${state.features.Crest_Factor.toFixed(2)}, Kurtosis=${state.features.Kurtosis.toFixed(2)}, 1x=${state.features.FFT_1x_Peak.toFixed(3)}, 2x=${state.features.FFT_2x_Peak.toFixed(3)}, 3x=${state.features.FFT_3x_Peak.toFixed(3)}, HF(1.5-3kHz)=${state.features.HighFreq_Energy.toFixed(5)}, Centroid=${state.features.Spectral_Centroid.toFixed(0)}Hz.
+Include: Fault signature summary, severity level, and concrete mechanical inspection action.`;
+
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+          }
+        );
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
+        out.textContent = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "No response.";
+      } catch (e) {
+        out.textContent = `API error: ${e.message}`;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    // =========================================================================
+    // EVENTS
+    // =========================================================================
+    function switchTab(tabId) {
+      state.activeTab = tabId;
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabId));
+      document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === `view-${tabId}`));
+      if (tabId === "analyzer") { drawTime(); drawFFT(); }
+      if (tabId === "spectrogram") { drawSpectrogram(); renderHarmonicTable(); }
+    }
+
+    document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+
+    function setRPM(val) {
+      const rpm = Math.max(300, Math.min(12000, parseInt(val, 10) || 1800));
+      state.rpm = rpm;
+      state.f0 = rpm / 60;
+      document.getElementById("rpmInput").value = rpm;
+      if (state.hasData) analyzeSignal(state.signal, state.sourceText, false);
+      else renderAll();
+    }
+
+    document.getElementById("rpmInput").addEventListener("change", e => setRPM(e.target.value));
+    document.getElementById("rpmPreset").addEventListener("change", e => setRPM(e.target.value));
+
+    document.querySelectorAll("#winGroup button").forEach(b => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll("#winGroup button").forEach(x => x.classList.remove("active"));
+        b.classList.add("active");
+        state.windowType = b.dataset.win;
+        if (state.hasData) {
+          state.fftDispMag = state.windowType === "rect" ? state.fftRawMag : computeFFT(state.signal, "hann").mag;
+          drawFFT();
+        }
+      });
+    });
+
+    document.querySelectorAll("#scaleGroup button").forEach(b => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll("#scaleGroup button").forEach(x => x.classList.remove("active"));
+        b.classList.add("active");
+        state.fftScale = b.dataset.scale;
+        drawFFT();
+      });
+    });
+
+    document.getElementById("openBtn").addEventListener("click", () => document.getElementById("wavInput").click());
+    document.getElementById("wavInput").addEventListener("change", e => {
+      if (e.target.files.length) loadFiles(e.target.files);
+      e.target.value = "";
+    });
+    document.getElementById("micBtn").addEventListener("click", recordMicrophone);
+    document.getElementById("playBtn").addEventListener("click", playSignal);
+    document.getElementById("csvBtn").addEventListener("click", exportSessionCSV);
+    document.getElementById("sessionCsvBtn").addEventListener("click", exportSessionCSV);
+    document.getElementById("clearLogBtn").addEventListener("click", () => {
+      state.sessionLog = [];
+      state.selectedLogIdx = -1;
+      renderSessionLog();
+    });
+
+    document.getElementById("timeZoomBtn").addEventListener("click", () => {
+      state.timeView = "zoom";
+      document.getElementById("timeZoomBtn").classList.add("active");
+      document.getElementById("timeFullBtn").classList.remove("active");
+      drawTime();
+    });
+    document.getElementById("timeFullBtn").addEventListener("click", () => {
+      state.timeView = "full";
+      document.getElementById("timeFullBtn").classList.add("active");
+      document.getElementById("timeZoomBtn").classList.remove("active");
+      drawTime();
+    });
+    document.getElementById("fftLowBtn").addEventListener("click", () => {
+      state.fftView = "low";
+      document.getElementById("fftLowBtn").classList.add("active");
+      document.getElementById("fftFullBtn").classList.remove("active");
+      drawFFT();
+    });
+    document.getElementById("fftFullBtn").addEventListener("click", () => {
+      state.fftView = "full";
+      document.getElementById("fftFullBtn").classList.add("active");
+      document.getElementById("fftLowBtn").classList.remove("active");
+      drawFFT();
+    });
+
+    // Plot hover crosshairs
+    document.getElementById("timeCanvas").addEventListener("mousemove", e => {
+      if (!state.hasData) return;
+      const r = e.target.getBoundingClientRect();
+      drawTime(e.clientX - r.left);
+    });
+    document.getElementById("timeCanvas").addEventListener("mouseleave", () => {
+      document.getElementById("timeCursor").textContent = "";
+      drawTime();
+    });
+    document.getElementById("fftCanvas").addEventListener("mousemove", e => {
+      if (!state.hasData) return;
+      const r = e.target.getBoundingClientRect();
+      drawFFT(e.clientX - r.left);
+    });
+    document.getElementById("fftCanvas").addEventListener("mouseleave", () => {
+      document.getElementById("fftCursor").textContent = "";
+      drawFFT();
+    });
+
+    // Custom RF calibration
+    document.getElementById("addCalBtn").addEventListener("click", () => {
+      if (!state.hasData) return;
+      const label = parseInt(document.getElementById("calLabel").value, 10);
+      state.calSamples.push({ vec: [...state.featVec], label });
+      renderModelTab();
+    });
+
+    document.getElementById("trainCalBtn").addEventListener("click", () => {
+      state.activeModel = trainCustomRF(state.calSamples, 25);
+      state.isCustomModel = true;
+      if (state.hasData) analyzeSignal(state.signal, state.sourceText, false);
+      else renderAll();
+    });
+
+    document.getElementById("resetModelBtn").addEventListener("click", () => {
+      state.activeModel = PRETRAINED_RF;
+      state.isCustomModel = false;
+      if (state.hasData) analyzeSignal(state.signal, state.sourceText, false);
+      else renderAll();
+    });
+
+    document.getElementById("genReportBtn").addEventListener("click", generateGeminiNote);
+
+    // Global drag & drop
+    let dragCounter = 0;
+    window.addEventListener("dragenter", e => { e.preventDefault(); dragCounter++; document.body.classList.add("drag-active"); });
+    window.addEventListener("dragover",  e => { e.preventDefault(); });
+    window.addEventListener("dragleave", () => { dragCounter--; if (dragCounter <= 0) { dragCounter = 0; document.body.classList.remove("drag-active"); } });
+    window.addEventListener("drop", e => {
+      e.preventDefault();
+      dragCounter = 0;
+      document.body.classList.remove("drag-active");
+      if (e.dataTransfer.files.length) loadFiles(e.dataTransfer.files);
+    });
+
+    window.addEventListener("resize", () => {
+      if (state.activeTab === "analyzer") { drawTime(); drawFFT(); }
+      if (state.activeTab === "spectrogram") { drawSpectrogram(); }
+    });
+
+
+    // =========================================================================
+    // ONLINE AI VOICE & Q&A ASSISTANT (GEMINI API ONLY)
+    // =========================================================================
+    const KEY_STORAGE = "sva_gemini_api_key";
+    const chatHistory = [];
+    let recognition = null;
+    let isListening = false;
+
+    function getApiKey() {
+      const k1 = document.getElementById("chatApiKey").value.trim();
+      const k2 = document.getElementById("geminiKey").value.trim();
+      return k1 || k2 || localStorage.getItem(KEY_STORAGE) || "";
+    }
+
+    function syncApiKeyUI(key) {
+      document.getElementById("chatApiKey").value = key;
+      document.getElementById("geminiKey").value = key;
+      const badge = document.getElementById("keyStatus");
+      if (key) {
+        badge.textContent = "KEY SET";
+        badge.classList.add("ok");
+      } else {
+        badge.textContent = "NO KEY";
+        badge.classList.remove("ok");
+      }
+    }
+
+    function speakText(text) {
+      if (!document.getElementById("ttsToggle").checked) return;
+      if (!("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      const clean = text.replace(/[*_`#]/g, "").trim();
+      const utt = new SpeechSynthesisUtterance(clean);
+      utt.rate = 1.03;
+      utt.onstart = () => { document.getElementById("stopSpeakBtn").disabled = false; };
+      utt.onend = () => { document.getElementById("stopSpeakBtn").disabled = true; };
+      utt.onerror = () => { document.getElementById("stopSpeakBtn").disabled = true; };
+      window.speechSynthesis.speak(utt);
+    }
+
+    function appendMsg(role, text, tag = "") {
+      const log = document.getElementById("chatLog");
+      const div = document.createElement("div");
+      div.className = `msg ${role}`;
+      const label = role === "user" ? "YOU" : "GEMINI";
+      const meta = tag || new Date().toLocaleTimeString();
+      div.innerHTML = `<div class="msg-meta"><span>${label}</span><span>${meta}</span></div>`;
+      const body = document.createElement("div");
+      body.textContent = text;
+      div.appendChild(body);
+      log.appendChild(div);
+      log.scrollTop = log.scrollHeight;
+      return body;
+    }
+
+    function buildTelemetrySummary() {
+      if (!state.hasData) return "No .wav file or microphone capture is currently loaded.";
+      const cls = CLASSES[state.prediction.bestIdx];
+      const f = state.features;
+      return `Source: ${state.sourceText}, Speed: ${state.rpm} RPM (1x=${state.f0.toFixed(1)} Hz).
+Prediction: ${cls.label} (${(state.prediction.probs[state.prediction.bestIdx]*100).toFixed(1)}%, ${state.prediction.voteCount}/${state.prediction.nTrees} RF trees, anomaly z=${state.prediction.zDist.toFixed(2)}).
+Features: RMS=${f.RMS.toFixed(3)}, Crest=${f.Crest_Factor.toFixed(2)}, Kurtosis=${f.Kurtosis.toFixed(2)}, Skew=${f.Skewness.toFixed(3)}, 1x=${f.FFT_1x_Peak.toFixed(3)}, 2x=${f.FFT_2x_Peak.toFixed(3)}, 3x=${f.FFT_3x_Peak.toFixed(3)}, HF(1.5-3kHz)=${f.HighFreq_Energy.toFixed(5)}, Centroid=${f.Spectral_Centroid.toFixed(0)}Hz, Bandwidth=${f.Spectral_Bandwidth.toFixed(0)}Hz, ZCR=${f.Zero_Crossing_Rate.toFixed(3)}.`;
+    }
+
+    async function askOnlineAI(question) {
+      const q = question.trim();
+      if (!q) return;
+      const key = getApiKey();
+      if (!key) {
+        appendMsg("ai", "Enter and save a Gemini API key in the bar above to use the online AI assistant.", "KEY REQUIRED");
+        return;
+      }
+
+      appendMsg("user", q);
+      document.getElementById("chatInput").value = "";
+      const modelName = document.getElementById("geminiModelSelect").value;
+      const bodyEl = appendMsg("ai", "Querying online AI...", modelName);
+
+      chatHistory.push({ role: "user", parts: [{ text: q }] });
+
+      const sysPrompt = `You are a concise, practical mechanical vibration & predictive maintenance engineer assisting a user inside a Shaft Vibration Analyzer web tool. Answer doubts clearly and directly in under 120 words so replies sound natural when spoken aloud. Live telemetry:\n${buildTelemetrySummary()}`;
+
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(key)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              system_instruction: { parts: [{ text: sysPrompt }] },
+              contents: chatHistory.slice(-10)
+            })
+          }
+        );
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
+        const reply = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "No response returned.";
+        chatHistory.push({ role: "model", parts: [{ text: reply }] });
+        bodyEl.textContent = reply;
+        speakText(reply);
+      } catch (e) {
+        chatHistory.pop();
+        bodyEl.textContent = `Online AI error: ${e.message}`;
+      }
+    }
+
+    function toggleVoiceAsk() {
+      const btn = document.getElementById("voiceAskBtn");
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        appendMsg("ai", "Speech Recognition is not supported in this browser. Type your question instead.", "SYSTEM");
+        return;
+      }
+      if (isListening && recognition) {
+        recognition.stop();
+        return;
+      }
+      recognition = new SR();
+      recognition.lang = "en-US";
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        isListening = true;
+        btn.classList.add("rec-active");
+        btn.textContent = "Listening...";
+      };
+      recognition.onresult = e => {
+        const transcript = e.results[0][0].transcript;
+        document.getElementById("chatInput").value = transcript;
+        askOnlineAI(transcript);
+      };
+      recognition.onerror = e => {
+        appendMsg("ai", `Voice input error: ${e.error}`, "SYSTEM");
+      };
+      recognition.onend = () => {
+        isListening = false;
+        btn.classList.remove("rec-active");
+        btn.textContent = "Speak";
+      };
+      recognition.start();
+    }
+
+    document.getElementById("saveKeyBtn").addEventListener("click", () => {
+      const k = document.getElementById("chatApiKey").value.trim();
+      if (k) localStorage.setItem(KEY_STORAGE, k);
+      else localStorage.removeItem(KEY_STORAGE);
+      syncApiKeyUI(k);
+    });
+    document.getElementById("geminiKey").addEventListener("change", e => {
+      const k = e.target.value.trim();
+      if (k) localStorage.setItem(KEY_STORAGE, k);
+      else localStorage.removeItem(KEY_STORAGE);
+      syncApiKeyUI(k);
+    });
+
+    document.getElementById("sendChatBtn").addEventListener("click", () => {
+      askOnlineAI(document.getElementById("chatInput").value);
+    });
+    document.getElementById("chatInput").addEventListener("keydown", e => {
+      if (e.key === "Enter") askOnlineAI(e.target.value);
+    });
+    document.getElementById("voiceAskBtn").addEventListener("click", toggleVoiceAsk);
+    document.getElementById("stopSpeakBtn").addEventListener("click", () => {
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      document.getElementById("stopSpeakBtn").disabled = true;
+    });
+    document.getElementById("clearChatBtn").addEventListener("click", () => {
+      chatHistory.length = 0;
+      document.getElementById("chatLog").innerHTML = "";
+      appendMsg("ai", "Conversation cleared. Ask any doubt via text or voice.", "ONLINE");
+    });
+    document.querySelectorAll("#quickChips .chip").forEach(chip => {
+      chip.addEventListener("click", () => askOnlineAI(chip.dataset.q));
+    });
+
+    // Load saved API key on startup
+    syncApiKeyUI(localStorage.getItem(KEY_STORAGE) || "");
+
+    renderAll();
+  </script>
+</body>
+</html>
